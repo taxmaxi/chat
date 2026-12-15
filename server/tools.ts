@@ -132,7 +132,7 @@ export function toolsFor(session: string): ToolSet {
         const report = years.find((y) => y.year === running);
         const soFar = cents(held.year_so_far_eur);
         const limit = cents(held.limit_eur);
-        const { net } = await b.yearSources(finds, session, running, soFar, cents(report?.figures?.other_income.income_eur ?? ""));
+        const { net } = await b.yearSources(finds, session, running, soFar);
         const limitRef = finds.put(b.limitSource(limit));
         const sale: Sale = {
           id: "",
@@ -202,7 +202,7 @@ export function toolsFor(session: string): ToolSet {
     ),
 
     get_under_limit: make(
-      "Whether the running year, already over the limit for gains, can still end under it by selling coins that are at a loss now, at Coingecko's prices: which coins, how many, and what the year comes to. Use it when the user asks how to get under the limit, pay less tax this year or use their losses.",
+      "Where the running year stands against the limit for gains: how much room is left under it, or, once over it, whether selling coins that are at a loss now, at Coingecko's prices, can still bring it under: which coins, how many, and what the year comes to. Use it when the user asks how close the limit is, how to get under it, pay less tax this year or use their losses.",
       z.object({}),
       () => getUnderLimit(session),
     ),
@@ -218,7 +218,39 @@ export function toolsFor(session: string): ToolSet {
           years.map(async (y) => {
             const f = y.figures;
             const base = { year: y.year, still_running: y.running, open_questions: y.lines, final: y.ready };
-            if (!f) return { ...base, taxable: y.taxable_eur ? eur(cents(y.taxable_eur)) : "not known", figures: `kept back by TaxMaxi: ${y.figures_withheld}` };
+            const sales = (refs: Awaited<ReturnType<typeof b.yearSources>>) =>
+              input.year && {
+                sales_biggest_first: refs.sales
+                  .toSorted((x, z) => Math.abs(z.cents) - Math.abs(x.cents))
+                  .slice(0, 15)
+                  .map((p) => ({ what: b.whatHappened(p.t), on: day(p.t.time), result: finds.link(eur(p.cents), b.txSource(p.t, refs.wallets)), open_question: p.leg.provisional || undefined, what_was_paid_is_partly_unknown: b.costUnknown(p.leg) || undefined })),
+                number_of_sales: refs.sales.length,
+                about_swaps: finds.link("a swap is a sale", b.swapSource),
+              };
+            // The running year's gains so far are free, its report is not.
+            if (!f && y.running) {
+              const held = await tm.holdings(session);
+              if (held.year_so_far_eur) {
+                const [net, limit] = [cents(held.year_so_far_eur), cents(held.limit_eur)];
+                const refs = await b.yearSources(finds, session, y.year, net);
+                return {
+                  ...base,
+                  gains_less_losses_so_far: finds.link(eur(net), refs.net),
+                  limit_for_gains: finds.link(eur(limit), b.limitSource(limit)),
+                  gains_are: net <= 0 ? "a loss or nothing, not taxed" : Math.round(net) < limit ? "tax-free, under the limit" : "all taxable, at or over the limit",
+                  staking_and_other_income: "in the year's report in TaxMaxi",
+                  ...sales(refs),
+                };
+              }
+            }
+            // A year not bought: its taxable total and each sale are free, the report's other totals are not.
+            if (!f)
+              return {
+                ...base,
+                taxable_amount_not_the_tax: y.taxable_eur ? eur(cents(y.taxable_eur)) : "not known",
+                ...(y.figures_withheld === "read_stops" ? { note: "TaxMaxi hasn't read this year to its end, so sales may be missing. Buying the year there reads the rest." } : { other_totals: "in the year's report in TaxMaxi. Say so only if the user asks for a total that isn't here." }),
+                ...(input.year && sales(await b.yearSources(finds, session, y.year, null))),
+              };
             const net = cents(f.private_sales.net_eur);
             const income = cents(f.other_income.income_eur);
             const refs = await b.yearSources(finds, session, y.year, net, income);
@@ -236,14 +268,7 @@ export function toolsFor(session: string): ToolSet {
               taxable_amount_not_the_tax: eur(cents(f.taxable_eur)),
               ...(f.capital_income ? { leveraged_positions: "There are some, counted apart. Their figures are in TaxMaxi." } : {}),
               ...(y.lines > 0 && { answers_can_lower_it_to: y.low_eur && !y.unread_lines && !y.low_unknown_lines ? eur(cents(y.low_eur)) : "not known", answers_can_raise_it_to: y.high_eur && !y.unread_lines ? eur(cents(y.high_eur)) : "not known" }),
-              ...(input.year && {
-                sales_biggest_first: refs.sales
-                  .toSorted((x, z) => Math.abs(z.cents) - Math.abs(x.cents))
-                  .slice(0, 15)
-                  .map((p) => ({ what: b.whatHappened(p.t), on: day(p.t.time), result: finds.link(eur(p.cents), b.txSource(p.t, refs.wallets)), open_question: p.leg.provisional || undefined, what_was_paid_is_partly_unknown: b.costUnknown(p.leg) || undefined })),
-                number_of_sales: refs.sales.length,
-                about_swaps: finds.link("a swap is a sale", b.swapSource),
-              }),
+              ...sales(refs),
             };
           }),
         );

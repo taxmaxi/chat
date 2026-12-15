@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN npm test && npm run build && npm prune --omit=dev
+RUN STORE_PATH=/tmp/store.json npm test && npm run build && npm prune --omit=dev
 
 FROM node:26-slim
 WORKDIR /app

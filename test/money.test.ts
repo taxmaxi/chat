@@ -39,3 +39,42 @@ test("a visitor to the demo has only so many questions a day", () => {
   assert.equal(count("a", true), "limit_visitor");
   assert.equal(count("b", true), null);
 });
+
+test("a year that isn’t bought still says where it stands against the limit", async () => {
+  const { change } = await import("../server/store.ts");
+  const { toolsFor } = await import("../server/tools.ts");
+  change((s) => {
+    for (const id of ["t", "u"]) s.sessions[id] = { grant: { access: "a", refresh: "r", expires: Date.now() + 3_600_000 } };
+  });
+  const year = new Date().getFullYear();
+  const sale = { kind: "disposal", asset: "x", symbol: "SOL", amount: "2", treatment: "taxable", result_eur: "687.79", value_eur: "700", provisional: false, cause_said: "", price_source: "coingecko_market", assumed_keys: null };
+  const answers: Record<string, unknown> = {
+    "/holdings": { day: `${year}-12-15`, coins: [], year_so_far_eur: "687.79", limit_eur: "1000" },
+    "/wallets": { wallets: [] },
+    "/reports": { years: [{ year, running: true, ready: false, taxable_eur: "0", lines: 3, figures: null, figures_withheld: "year_not_bought" }] },
+    "/transactions": { transactions: [{ id: "t", wallet: "", chain: "solana", time: `${year}-05-14T10:00:00Z`, kind: "swap", movements: [], legs: [sale], question: null, value_eur: "700" }], total: 1, next: "" },
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => Response.json(answers[new URL(String(url)).pathname.replace("/api/v1", "")]);
+  try {
+    const tools = toolsFor("t") as unknown as Record<string, { execute: (input: object, options: object) => Promise<{ data: never; sources: Record<string, { title: string }> }> }>;
+    const asked = JSON.stringify(await tools.tax_year.execute({ year }, { toolCallId: "1", messages: [] }));
+    assert.match(asked, /gains_less_losses_so_far":"\[687\.79/);
+    assert.match(asked, /"number_of_sales":1/);
+    assert.doesNotMatch(asked, /year_not_bought|Staking and other income in/);
+    answers["/reports"] = { years: [{ year: year - 1, running: false, ready: false, taxable_eur: "1228.01", lines: 3, figures: null, figures_withheld: "year_not_bought" }] };
+    const others = toolsFor("u") as unknown as typeof tools;
+    const before = JSON.stringify(await others.tax_year.execute({ year: year - 1 }, { toolCallId: "3", messages: [] }));
+    assert.match(before, /taxable_amount_not_the_tax":"1,228\.01/);
+    assert.match(before, /"number_of_sales":1/);
+    assert.doesNotMatch(before, /year_not_bought|Gains in/);
+    const room = JSON.stringify(await tools.get_under_limit.execute({}, { toolCallId: "2", messages: [] }));
+    assert.match(room, /less than 312\.21/);
+  } finally {
+    globalThis.fetch = real;
+    change((s) => {
+      delete s.sessions.t;
+      delete s.sessions.u;
+    });
+  }
+});

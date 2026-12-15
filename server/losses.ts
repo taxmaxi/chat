@@ -40,10 +40,10 @@ export async function getUnderLimit(session: string): Promise<Found> {
   const soFar = cents(held.year_so_far_eur);
   const limit = cents(held.limit_eur);
   const report = years.find((y) => y.year === year);
-  const { net } = await b.yearSources(finds, session, year, soFar, cents(report?.figures?.other_income.income_eur ?? ""));
+  const { net } = await b.yearSources(finds, session, year, soFar);
   const limitRef = finds.put(b.limitSource(limit));
   const known = { today: day(held.day), last_day_that_counts: day(`${year}-12-31`), gains_of_the_year_so_far: finds.link(eur(soFar), net), limit: finds.link(eur(limit), limitRef) };
-  if (Math.round(soFar) < limit) return { found: "Under it already", data: { ...known, note: "The year is under the limit already, so its gains are tax-free as it stands." }, sources: finds.sources };
+  if (Math.round(soFar) < limit) return { found: "Under it already", data: { ...known, gains_that_still_fit: `less than ${eur(limit - Math.max(soFar, 0))}`, open_questions_for_the_year: report?.lines ?? 0, note: "The year is under the limit already, so its gains are tax-free as it stands. Reach the limit and all of them are taxable. Coins held over a year don't count toward it." }, sources: finds.sources };
 
   const spots: (Spot & { guess: number })[] = b
     .real(held.coins)

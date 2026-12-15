@@ -2,22 +2,25 @@
 
 Ask what selling your crypto does to your German tax, before you sell.
 
-In Germany, gains on coins held for under a year are tax-free while they stay under 1,000 € a year. At 1,000 €, all of them are taxable, not just the part above. So in December one sale can make a whole year taxable, and one loss can make it tax-free again. This app answers the question that follows from that, for your own wallet:
+In Germany, gains on coins held for under a year are tax-free while they stay under 1,000 € a year. At 1,000 €, all of them are taxable, not just the part above. So in December one sale can make a whole year taxable, and one loss can make it tax-free again. This app answers the questions that follow from that, for your own wallet:
 
-> **Can I still get under the 1,000 € limit before New Year?**
-> Yes, but only just: two loss sales would bring your gains under the limit.
+> **How close am I to the 1,000 € limit?** What you have gained this year, and how much still fits.
+>
+> **Can I still get under it before New Year?** Once over it, which coins at a loss would bring the year back under.
 
 Every figure in an answer opens what it is made of, down to the transaction on Solscan.
 
-![The answer, and what its last figure is made of](docs/limit.png)
+![A year over the limit, the sales that bring it back under, and what the last figure is made of](docs/limit.png)
 
 ![How much JUP can go with no extra tax](docs/sell.png)
 
 ## Try it
 
-The app opens on a demo: three public Solana wallets, read as if they were one person's. The answers are live, worked out from the wallets' real history and the price of the moment. They are not scripted, so they change with the market.
+**[chat.taxmaxi.com](https://chat.taxmaxi.com)**
 
-- *Can I still get under Germany's 1,000 € limit before New Year?* Then press the last figure, and a coin's row below it.
+The app opens on a demo: three public Solana wallets, read as if they were one person's. The answers are live, worked out from the wallets' real history and the price of the moment. They are not scripted, so they change with the market and with what the wallets do. The screenshots show an earlier state of them.
+
+- *How close am I to Germany's 1,000 € limit?* Then press your gains, and a sale below them.
 - *How much JUP can I sell before New Year without paying tax?* Then drag the bar.
 - *Is BONK up this month?* Any coin works, held or not.
 

@@ -213,15 +213,16 @@ function listed(finds: Finds, title: string, total: number, parts: Part[], walle
   return { title, figure: eur(total), rows, total: { label: "Together", value: eur(total) } };
 }
 
-export async function yearSources(finds: Finds, session: string, year: number, net: number, income: number) {
+export async function yearSources(finds: Finds, session: string, year: number, net: number | null, income: number | null = null) {
   const [all, wallets] = await Promise.all([tm.yearOf(session, year), tm.wallets(session)]);
   const parts = (of: (leg: tm.Leg) => boolean): Part[] => all.flatMap((t) => t.legs.filter(of).map((leg) => ({ t, leg, cents: cents(leg.result_eur) })));
   const sales = parts(isSale);
   return {
     sales,
     wallets,
-    net: finds.put(listed(finds, `Gains in ${year}`, net, sales, wallets)),
-    income: finds.put(listed(finds, `Staking and other income in ${year}`, income, parts((l) => l.treatment === "income"), wallets)),
+    // Null is a total TaxMaxi keeps back: then there is nothing to list them against.
+    net: net === null ? "" : finds.put(listed(finds, `Gains in ${year}`, net, sales, wallets)),
+    income: income === null ? "" : finds.put(listed(finds, `Staking and other income in ${year}`, income, parts((l) => l.treatment === "income"), wallets)),
   };
 }
 
@@ -251,6 +252,12 @@ export const real = (coins: tm.Coin[]) => coins.filter((c) => !c.spam && !c.scam
 
 /** A year's limit is gone with the year: in December that is the question. */
 const december = () => new Date().toLocaleDateString("en-GB", { month: "numeric", timeZone: "Europe/Berlin" }) === "12";
+
+/** Over the limit the question is how to get back under it, else how much room is left. */
+function limitQuestion(soFar: number, limit: number) {
+  const named = `Germany’s ${eur(limit).replace(".00", "")} limit`;
+  return Math.round(soFar) >= limit ? `Can I still get under ${named}${december() ? " before New Year" : ""}?` : `How close am I to ${named}?`;
+}
 
 /** The sidebar's cards, and questions worth asking of these books. */
 export async function booksOf(session: string): Promise<Books> {
@@ -288,7 +295,7 @@ export async function booksOf(session: string): Promise<Books> {
     wallets: list,
     sources: finds.sources,
     starters: [
-      ...(held.limit_eur && cents(held.year_so_far_eur) >= cents(held.limit_eur) ? [`Can I still get under Germany’s ${eur(cents(held.limit_eur)).replace(".00", "")} limit${december() ? " before New Year" : ""}?`] : []),
+      ...(held.limit_eur && cents(held.year_so_far_eur) > 0 ? [limitQuestion(cents(held.year_so_far_eur), cents(held.limit_eur))] : []),
       ...(top ? [`How much ${clean(top.symbol)} can I sell ${december() ? "before New Year " : ""}without paying tax?`] : []),
       ...(running ? [`What made up my gains in ${running.year}?`] : []),
       ...(open ? [`What’s still open for ${open.year}?`] : []),
