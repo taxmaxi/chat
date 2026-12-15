@@ -18,6 +18,7 @@ export class NotConnected extends Error {
 }
 
 async function clientId(): Promise<string> {
+  if (config.clientId) return config.clientId;
   const key = `${config.taxmaxi} ${callback()}`;
   const known = read().clients[key];
   if (known) return known;

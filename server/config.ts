@@ -18,6 +18,10 @@ export const config = {
     const key = process.env.HELIUS_API_KEY;
     return key ? `https://mainnet.helius-rpc.com/?api-key=${key}` : "";
   },
+  /** The app's id at TaxMaxi. Empty: it registers itself. */
+  get clientId() {
+    return process.env.TAXMAXI_CLIENT_ID || "";
+  },
   /** Connects the demo's TaxMaxi account, see the README. Empty: nobody can. */
   get demoKey() {
     return process.env.DEMO_KEY || "";
