@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@font-face { font-family: "Geist"; font-weight: 400; font-display: swap; src: url(/fonts/geist-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; font-display: swap; src: url(/fonts/geist-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; font-display: swap; src: url(/fonts/geist-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 100 800; font-display: swap; src: url(/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2"); }
+
+/* TaxMaxi's colour roles. A component picks a role, never a raw colour. */
+:root {
+  color-scheme: light dark;
+  --content-primary: light-dark(#173d33, #eef7f1);
+  --content-secondary: light-dark(#56695f, #9bb3a8);
+  --content-tertiary: light-dark(#6d7f76, #82988e);
+  --surface: light-dark(#f4efe4, #0d1210);
+  --surface-raised: light-dark(#fffdf8, #17201c);
+  --surface-card: light-dark(#fffdf8, #1e2d27);
+  --surface-sunken: light-dark(rgb(30 77 64 / 5%), rgb(255 255 255 / 5%));
+  --border-subtle: light-dark(rgb(30 77 64 / 14%), rgb(255 255 255 / 10%));
+  --border-strong: light-dark(rgb(30 40 30 / 24%), rgb(255 255 255 / 20%));
+  --accent: light-dark(#2a6857, #9dcaaf);
+  --accent-soft: light-dark(rgb(42 104 87 / 10%), rgb(157 202 175 / 14%));
+  --fill-strong: light-dark(#173d33, #ffffff);
+  --on-fill-strong: light-dark(#f8f5ed, #000000);
+  --attention: light-dark(#a85a12, #e4b269);
+  --attention-soft: light-dark(rgb(168 90 18 / 10%), rgb(228 178 105 / 14%));
+  --elevation-1: 0 1px 2px light-dark(rgb(30 40 30 / 7%), rgb(0 0 0 / 30%)), 0 6px 14px -8px light-dark(rgb(30 40 30 / 16%), rgb(0 0 0 / 50%));
+  --elevation-3: 0 1px 1px light-dark(rgb(30 40 30 / 5%), rgb(0 0 0 / 30%)), 0 16px 40px -16px light-dark(rgb(30 40 30 / 28%), rgb(0 0 0 / 60%));
+  --ease-out-strong: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@theme inline {
+  --font-sans: "Geist", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --color-content-primary: var(--content-primary);
+  --color-content-secondary: var(--content-secondary);
+  --color-content-tertiary: var(--content-tertiary);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-card: var(--surface-card);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-fill-strong: var(--fill-strong);
+  --color-on-fill-strong: var(--on-fill-strong);
+  --color-attention: var(--attention);
+  --color-attention-soft: var(--attention-soft);
+  --shadow-elevation-1: var(--elevation-1);
+  --shadow-elevation-3: var(--elevation-3);
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--surface);
+    color: var(--content-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  * { border-color: var(--border-subtle); }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::selection { background: var(--accent-soft); }
+}
+
+@layer components {
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    height: 2.5rem; padding-inline: 1.125rem; border-radius: 999px;
+    font-size: 0.875rem; font-weight: 500; white-space: nowrap;
+    transition: filter 150ms ease, scale 150ms ease;
+  }
+  .btn:active { scale: 0.98; }
+  .btn-primary { background: var(--fill-strong); color: var(--on-fill-strong); box-shadow: var(--elevation-1); }
+
+  .btn-secondary { background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+
+  .icon-btn {
+    position: relative; display: grid; place-items: center; width: 2rem; height: 2rem; flex: none;
+    border-radius: 0.625rem; color: var(--content-secondary);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .icon-btn::after { content: ""; position: absolute; inset: -0.375rem; }
+
+  /* A figure in an answer: press it to see where it comes from. */
+  .figure {
+    display: inline; border-radius: 0.375rem; padding: 0.1em 0.3em; margin-inline: -0.1em; line-height: 1.35;
+    background: var(--accent-soft); color: var(--accent); font-weight: 500;
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .figure[aria-pressed="true"] { background: var(--accent); color: var(--surface-raised); }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover { filter: brightness(1.12); }
+    .icon-btn:hover { background: var(--surface-sunken); color: var(--content-primary); }
+    .figure:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  }
+
+  .answer p + p { margin-top: 0.875rem; }
+  .answer strong { font-weight: 600; }
+
+  .rise { animation: rise 260ms var(--ease-out-strong) both; }
+  .pane-in { animation: pane-in 220ms var(--ease-out-strong) both; }
+  .reading { animation: reading 1.4s ease-in-out infinite; }
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes pane-in { from { opacity: 0; transform: translateX(10px); } }
+@keyframes reading { 50% { opacity: 0.5; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .rise, .pane-in { animation-name: fade; }
+  .reading { animation: none; }
+  .btn:active { scale: none; }
+}
+@keyframes fade { from { opacity: 0; } }
