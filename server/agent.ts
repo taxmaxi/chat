@@ -3,11 +3,14 @@ import { convertToModelMessages, isStepCount, smoothStream, streamText } from "a
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Message } from "../shared/messages.ts";
+import { costOf, spend } from "./limits.ts";
 import { toolsFor } from "./tools.ts";
 
 const MODEL = "claude-opus-5-5";
 /** Rounds of lookups one question may take. */
 const ROUNDS = 8;
+/** Far above what an answer takes, thinking included. */
+const LONGEST_ANSWER = 4_000;
 
 // Kept word for word the same from call to call, with no date in it, so
 // Claude can read it from its cache. The tools say what day it is.
@@ -56,15 +59,18 @@ const claude = () =>
 
 export async function answer(session: string, messages: Message[], signal: AbortSignal) {
   const tools = toolsFor(session);
+  const said = await convertToModelMessages(messages, { tools, ignoreIncompleteToolCalls: true });
   return {
     tools,
     result: streamText({
       model: claude()(MODEL),
-      instructions,
+      // Marked on its own, so every chat reads it from the cache, not only
+      // the one that wrote it.
+      instructions: { role: "system", content: instructions, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } },
       tools,
-      messages: await convertToModelMessages(messages, { tools, ignoreIncompleteToolCalls: true }),
+      messages: said,
       stopWhen: isStepCount(ROUNDS),
-      maxOutputTokens: 16_000,
+      maxOutputTokens: LONGEST_ANSWER,
       abortSignal: signal,
       // After a lookup Claude's API sends the whole answer in one go. Word
       // by word it can be read as it comes, a figure's link always whole.
@@ -79,8 +85,13 @@ export async function answer(session: string, messages: Message[], signal: Abort
       },
       onStepEnd: ({ usage, finishReason }) => {
         const { cacheReadTokens = 0, cacheWriteTokens = 0, noCacheTokens = 0 } = usage.inputTokenDetails;
-        console.log(`claude: ${finishReason}, in ${noCacheTokens} + ${cacheReadTokens} cached + ${cacheWriteTokens} written, out ${usage.outputTokens}`);
+        const dollars = costOf({ fresh: noCacheTokens, cached: cacheReadTokens, written: cacheWriteTokens, out: usage.outputTokens ?? 0 });
+        spend(dollars);
+        console.log(`claude: ${finishReason}, in ${noCacheTokens} + ${cacheReadTokens} cached + ${cacheWriteTokens} written, out ${usage.outputTokens}, $${dollars.toFixed(4)}`);
       },
+      // A stopped answer is billed too, but nobody says how much: booked as
+      // a long one, three characters to a token.
+      onAbort: () => spend(costOf({ fresh: 0, cached: 0, written: 4_000 + JSON.stringify(said).length / 3, out: 1_000 })),
     }),
   };
 }

@@ -8,6 +8,7 @@ import type { Found, Message } from "../shared/messages.ts";
 import { answer } from "./agent.ts";
 import { booksOf } from "./books.ts";
 import { config } from "./config.ts";
+import { picture } from "./coingecko.ts";
 import { count } from "./limits.ts";
 import * as taxmaxi from "./taxmaxi.ts";
 
@@ -27,7 +28,7 @@ const isDemoKey = (key: string) => config.demoKey.length >= 16 && timingSafeEqua
 
 /** A question longer than this is no question; a chat longer than this starts over. */
 const LONGEST_ASK = 2_000;
-const LONGEST_CHAT = 300_000;
+const LONGEST_CHAT = 120_000;
 
 /** What Claude would be given of a chat: the sources stay on the screen. */
 const sizeOf = (messages: Message[]) =>
@@ -72,6 +73,13 @@ app.get("/books", async (c) => {
   const own = taxmaxi.isConnected(sessionOf(c));
   if (!own && !taxmaxi.isConnected(taxmaxi.DEMO)) return c.json(null);
   return c.json({ ...(await booksOf(own ? sessionOf(c) : taxmaxi.DEMO)), demo: !own });
+});
+
+app.get("/picture/*", async (c) => {
+  const got = await picture(c.req.path.replace("/api/picture/", ""));
+  const type = got?.headers.get("Content-Type") ?? "";
+  if (!got?.ok || !/^image\/(png|jpeg|webp|gif)/.test(type)) return c.body(null, 404);
+  return c.body(await got.arrayBuffer(), 200, { "Content-Type": type, "Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff" });
 });
 
 app.post("/chat", bodyLimit({ maxSize: 20 << 20 }), async (c) => {

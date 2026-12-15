@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { count } from "../server/limits.ts";
+import { config } from "../server/config.ts";
+import { costOf, count, spend, spent } from "../server/limits.ts";
 import { biggestLoss } from "../server/losses.ts";
 import type { Lot } from "../server/taxmaxi.ts";
 import { most, sell, type Sale } from "../shared/sale.ts";
+
+// A store of its own: the day's dollars spent here are nobody's.
+process.env.STORE_PATH = join(mkdtempSync(join(tmpdir(), "chat-")), "store.json");
 
 const lot = (units: number, cost: number, state: Lot["state"] = "taxable") => ({ units: String(units), cost_eur: String(cost), state }) as Lot;
 
@@ -55,12 +62,14 @@ test("a year that isn’t bought still says where it stands against the limit", 
     "/transactions": { transactions: [{ id: "t", wallet: "", chain: "solana", time: `${year}-05-14T10:00:00Z`, kind: "swap", movements: [], legs: [sale], question: null, value_eur: "700" }], total: 1, next: "" },
   };
   const real = globalThis.fetch;
-  globalThis.fetch = async (url) => Response.json(answers[new URL(String(url)).pathname.replace("/api/v1", "")]);
+  globalThis.fetch = async (url) => Response.json(answers[new URL(String(url)).pathname.replace("/api/v1", "")] ?? { data: [] });
   try {
     const tools = toolsFor("t") as unknown as Record<string, { execute: (input: object, options: object) => Promise<{ data: never; sources: Record<string, { title: string }> }> }>;
     const asked = JSON.stringify(await tools.tax_year.execute({ year }, { toolCallId: "1", messages: [] }));
     assert.match(asked, /gains_less_losses_so_far":"\[687\.79/);
     assert.match(asked, /"number_of_sales":1/);
+    // No picture of the coin anywhere: its first letter.
+    assert.match(asked, /"logo":"letter:S"/);
     assert.doesNotMatch(asked, /year_not_bought|Staking and other income in/);
     answers["/reports"] = { years: [{ year: year - 1, running: false, ready: false, taxable_eur: "1228.01", lines: 3, figures: null, figures_withheld: "year_not_bought" }] };
     const others = toolsFor("u") as unknown as typeof tools;
@@ -77,4 +86,14 @@ test("a year that isn’t bought still says where it stands against the limit", 
       delete s.sessions.u;
     });
   }
+});
+
+test("a day stops at its dollars, however few the questions", () => {
+  process.env.DOLLARS_PER_DAY = String(spent() + 1);
+  assert.equal(count("someone new", true), null);
+  // Claude's price for a first question: instructions and books written to its cache, 400 tokens said.
+  assert.equal(costOf({ fresh: 6, cached: 3_440, written: 4_640, out: 400 }).toFixed(3), "0.032");
+  spend(config.dollarsPerDay);
+  assert.equal(count("someone else", true), "limit_day");
+  delete process.env.DOLLARS_PER_DAY;
 });

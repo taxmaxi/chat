@@ -12,6 +12,8 @@ type Store = {
   /** Our client id at each TaxMaxi, by its address and ours. */
   clients: Record<string, string>;
   sessions: Record<string, Session>;
+  /** Dollars Claude cost on the last day it was asked. */
+  spent?: { day: string; dollars: number };
 };
 
 export function read(): Store {

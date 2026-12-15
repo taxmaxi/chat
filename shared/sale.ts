@@ -114,7 +114,7 @@ export function saleSource(sales: Record<string, Sale>, ref: string): Source | u
     say: cut.lot.state === "unsure" ? "An open question may still change when these were bought or what they cost." : undefined,
     rows: [
       { label: "Worth now", note: `${amount(cut.units)} × ${price(sale.price)}`, value: eur(cut.proceeds), logo: "coingecko", to: sale.refs.price },
-      { label: "What they cost you", note: day(cut.lot.acquired), value: eur(-cut.cost), logo: "taxmaxi", to: cut.lot.ref },
+      { label: "What they cost you", note: day(cut.lot.acquired), value: eur(-cut.cost), logo: sale.logo, to: cut.lot.ref },
     ],
     total: { label: cut.gain < 0 ? "Loss" : "Gain", value: eur(cut.gain) },
   });
@@ -130,12 +130,13 @@ export function saleSource(sales: Record<string, Sale>, ref: string): Source | u
     logo: sale.logo,
     to: `cut-${sale.id}-${units}-${c.index}`,
   }));
+  const free: Row[] = sold.free ? [{ label: `${coins(sold.free)} held over a year`, note: "Tax-free, doesn’t count", value: eur(0), logo: sale.logo, to: sold.cuts[0].lot.ref }] : [];
   if (kind === "gain") {
-    if (sold.taxed.length === 1) return cutSource(sold.taxed[0]);
+    if (sold.taxed.length === 1 && !sold.free) return cutSource(sold.taxed[0]);
     return {
       title: `What selling ${coins(units)} adds to ${sale.year}`,
       figure: eur(sold.gain),
-      rows: taxed,
+      rows: [...free, ...taxed],
       total: { label: "Together", value: eur(sold.gain) },
     };
   }
@@ -144,7 +145,7 @@ export function saleSource(sales: Record<string, Sale>, ref: string): Source | u
     figure: eur(sold.year),
     rows: [
       { label: `Sold so far in ${sale.year}`, value: eur(sale.soFar), logo: "taxmaxi", to: sale.refs.soFar },
-      ...(sold.free ? [{ label: `${coins(sold.free)} held over a year`, note: "Tax-free, doesn’t count", value: eur(0), logo: sale.logo, to: sold.cuts[0].lot.ref }] : []),
+      ...free,
       ...taxed,
     ],
     total: { label: `Gains in ${sale.year}`, value: eur(sold.year) },

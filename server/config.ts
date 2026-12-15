@@ -30,8 +30,16 @@ export const config = {
   get perVisitor() {
     return Number(process.env.QUESTIONS_PER_VISITOR || 15);
   },
+  /** From one visitor to their own books. */
+  get perConnected() {
+    return Number(process.env.QUESTIONS_PER_CONNECTED || 50);
+  },
   get perDay() {
     return Number(process.env.QUESTIONS_PER_DAY || 300);
+  },
+  /** Dollars a day for Claude. */
+  get dollarsPerDay() {
+    return Number(process.env.DOLLARS_PER_DAY || 10);
   },
   /** Behind a proxy the visitor's address is the last one it wrote down. */
   get proxied() {

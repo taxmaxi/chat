@@ -86,7 +86,7 @@ export async function getUnderLimit(session: string): Promise<Found> {
             label: `${amount(Number(lot.units))} ${symbol} from ${day(lot.acquired)}`,
             note: lot.state === "tax_free" ? "Held over a year, doesn’t count" : `Cost ${eur(cents(lot.cost_eur))}, worth ${eur(Number(lot.units) * s.market.price)}`,
             value: eur(gain),
-            logo: b.logoOf(s.coin.chain),
+            logo: b.picture(s.coin),
             to: finds.put(b.lotSource(s.coin, lot, wallets)),
           })),
         total: { label: "Loss", value: eur(s.loss.loss) },

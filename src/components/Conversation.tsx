@@ -137,7 +137,9 @@ function Trouble({ said, demo, onAgain }: { said: string; demo: boolean; onAgain
     </button>
   );
   const [what, next] = said.includes("limit_visitor")
-    ? ["That’s all the demo answers in a day. Connect TaxMaxi to ask about your own coins.", connect("Connect TaxMaxi")]
+    ? demo
+      ? ["That’s all the demo answers in a day. Connect TaxMaxi to ask about your own coins.", connect("Connect TaxMaxi")]
+      : ["That’s all for today. Come back tomorrow.", null]
     : said.includes("limit_day")
       ? ["Too many questions came in today. Come back tomorrow.", null]
       : said.includes("too_long")

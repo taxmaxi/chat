@@ -111,6 +111,28 @@ export async function yearOfPrices(id: string): Promise<[number, number][]> {
   return (got?.prices ?? []).map(([at, eur]) => [at, eur * 100]);
 }
 
+const PICTURES = "https://coin-images.coingecko.com/";
+const aPicture = /^coins\/images\/\d+\/small\/[\w.%-]+$/;
+
+/** Pictures of tokens by their contract, as paths this app hands on (picture below). */
+export async function picturesOf(chain: string, contracts: string[]): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  const network = networks[chain];
+  if (!network) return found;
+  for (let i = 0; i < contracts.length; i += 30) {
+    const some = contracts.slice(i, i + 30).map(encodeURIComponent).join(",");
+    const got = await ask<{ data: { attributes: { address: string; image_url: string | null } }[] } | null>(`/onchain/networks/${network}/tokens/multi/${some}`, 86_400);
+    for (const { attributes: token } of got?.data ?? []) {
+      const path = (token.image_url ?? "").split("?")[0].replace(PICTURES, "").replace("/large/", "/small/");
+      if (aPicture.test(path)) found.set(token.address.toLowerCase(), `/api/picture/${path}`);
+    }
+  }
+  return found;
+}
+
+/** A coin's picture itself, so that a visitor's browser asks only this app. */
+export const picture = (path: string) => (aPicture.test(path) ? fetch(PICTURES + path, { signal: AbortSignal.timeout(10_000) }) : null);
+
 type PoolList = { data: { attributes: { address: string; name: string; token_price_usd: string | null; reserve_in_usd: string | null } }[] } | null;
 
 export type Pools = {

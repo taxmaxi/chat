@@ -300,6 +300,7 @@ export function toolsFor(session: string): ToolSet {
           query.coin = known.key;
         }
         const page = await tm.transactions(session, query);
+        await b.learnPictures(session, page.transactions);
         return {
           found: `${page.total} found`,
           data: {
@@ -335,6 +336,7 @@ export function toolsFor(session: string): ToolSet {
           .map((q) => ({ q, share: q.share?.find((s) => s.year === of) }))
           .map((o) => ({ ...o, spread: o.share ? cents(o.share.high_eur) - cents(o.share.low_eur) : -1 }))
           .sort((x, y) => y.spread - x.spread);
+        await b.learnPictures(session, open.slice(0, 15).flatMap((o) => o.q.rows ?? []));
         const asks = ({ q }: (typeof open)[number]) => {
           const who = q.counterparty_name ? clean(q.counterparty_name) : q.counterparty ? `${q.counterparty.slice(0, 4)}…${q.counterparty.slice(-4)}` : "";
           if (q.kind === "address") return `Whose address is ${who}?`;
@@ -349,7 +351,7 @@ export function toolsFor(session: string): ToolSet {
             title: asks(o),
             figure: o.q.value_eur ? eur(cents(o.q.value_eur)) : "No price",
             rows: [
-              ...rows.map((t) => ({ label: b.whatHappened(t), note: day(t.time), value: t.value_eur ? eur(cents(t.value_eur)) : "", logo: b.logoOf(t.chain), to: finds.put(b.txSource(t, wallets)) })),
+              ...rows.map((t) => ({ label: b.whatHappened(t), note: day(t.time), value: t.value_eur ? eur(cents(t.value_eur)) : "", logo: b.mainPicture(t), to: finds.put(b.txSource(t, wallets)) })),
               ...(left > 0 ? [{ label: `${left} more in TaxMaxi`, value: "", logo: "taxmaxi" }] : []),
             ],
             link: { label: "Answer in TaxMaxi", href: config.taxmaxi, logo: "taxmaxi" },

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { amount, eur } from "../../shared/format.ts";
-import { most, sell, yearRef, type Sale, type SaleLot } from "../../shared/sale.ts";
+import { gainRef, most, sell, yearRef, type Sale, type SaleLot } from "../../shared/sale.ts";
 
 type Cell = { units: number; state: SaleLot["state"] };
 
@@ -32,6 +32,7 @@ export function SaleCard({ sale, source, onSource }: Props) {
   const top = most(sale);
   const now = sell(sale, units);
   const id = yearRef(sale, units);
+  const own = gainRef(sale, units);
   const cells = cellsOf(sale);
 
   // A drag settles on the figures worth stopping at; the arrow keys don't.
@@ -111,6 +112,13 @@ export function SaleCard({ sale, source, onSource }: Props) {
       </ul>
 
       <div className="mt-5 border-t pt-4">
+        <div className="mb-2 flex items-baseline justify-between gap-4 text-sm">
+          <span className="text-content-secondary">This sale</span>
+          <button className="figure font-mono" aria-pressed={source === own} onClick={() => onSource(own)}>
+            {Math.round(now.gain) > 0 && "+"}
+            {eur(now.gain)}
+          </button>
+        </div>
         <div className="flex items-baseline justify-between gap-4 text-sm">
           <span className="text-content-secondary">Gains in {sale.year}</span>
           <button className="figure font-mono" aria-pressed={source === id} onClick={() => onSource(id)}>

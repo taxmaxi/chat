@@ -4,7 +4,7 @@ export type Row = {
   label: string;
   note?: string;
   value: string;
-  /** A brand under /logos, or the address of a coin's picture. */
+  /** A brand under /logos, the address of a coin's picture, or "letter:U" for a coin with none. */
   logo?: string;
   /** The source one step deeper. */
   to?: string;

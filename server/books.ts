@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { amount, day, eur, price, short } from "../shared/format.ts";
 import type { Books, WalletCard } from "../shared/messages.ts";
 import type { Event, Row, Source, Sources } from "../shared/source.ts";
+import * as gecko from "./coingecko.ts";
 import { config } from "./config.ts";
 import * as tm from "./taxmaxi.ts";
 
@@ -59,7 +60,38 @@ export class Finds {
   }
 }
 
-export const picture = (coin: tm.Coin) => (coin.image ? `${config.taxmaxi}${coin.image}` : undefined);
+// A row about a coin shows the coin: TaxMaxi's picture of it, Coingecko's
+// for one no longer held, else its first letter. A wallet shows its chain.
+
+const letter = (symbol: string) => `letter:${clean(symbol).replace(/[^\p{L}\p{N}]/gu, "").slice(0, 1).toUpperCase() || "?"}`;
+
+export const picture = (coin: tm.Coin) => (coin.image ? `${config.taxmaxi}${coin.image}` : (pictures.get(keyOf(coin.chain, coin.asset)) ?? letter(coin.symbol)));
+
+/** Coins' pictures, "" for one nobody has; the same for every user. */
+const pictures = new Map<string, string>();
+const contractOf = (asset: string) => asset.split(":").at(-1)!.toLowerCase();
+const keyOf = (chain: string, asset: string) => `${chain} ${contractOf(asset)}`;
+const pictureOf = (chain: string, asset: string, symbol: string) => pictures.get(keyOf(chain, asset)) || letter(symbol);
+
+/** Finds the pictures of the coins in these transactions. Without one, a row still has its letter. */
+export async function learnPictures(session: string, all: tm.Transaction[]) {
+  const { coins } = await tm.holdings(session);
+  for (const c of coins) if (c.image) pictures.set(keyOf(c.chain, c.asset), `${config.taxmaxi}${c.image}`);
+  const missing = new Map<string, Set<string>>();
+  for (const t of all)
+    for (const { asset } of [...t.legs.filter((l) => l.price_source !== "spam"), ...t.movements.filter((m) => m.role !== "fee")]) {
+      if (!asset || pictures.has(keyOf(t.chain, asset))) continue;
+      if (contractOf(asset) === "native") pictures.set(keyOf(t.chain, asset), /^(base|arbitrum|optimism)$/.test(t.chain) ? "ethereum" : logoOf(t.chain));
+      else missing.set(t.chain, (missing.get(t.chain) ?? new Set()).add(asset.split(":").at(-1)!));
+    }
+  await Promise.all(
+    [...missing].map(async ([chain, contracts]) => {
+      const asked = [...contracts].slice(0, 150);
+      const found = await gecko.picturesOf(chain, asked);
+      for (const c of asked) pictures.set(keyOf(chain, c), found.get(c.toLowerCase()) ?? "");
+    }),
+  ).catch((err) => console.error("pictures:", err));
+}
 
 const reasons: Record<string, string> = {
   origin_unknown: "TaxMaxi doesn’t know yet where these came from, so it counts from the day they arrived.",
@@ -102,7 +134,7 @@ export function coinSource(finds: Finds, coin: tm.Coin, wallets: tm.Wallet[], lo
       label: `${amount(Number(lot.units))} ${clean(coin.symbol)} from ${day(lot.acquired)}`,
       note: lot.state === "tax_free" ? "Tax-free" : lot.tax_free_on ? `Tax-free on ${day(lot.tax_free_on)}` : "Waits on your answer",
       value: lot.value_eur ? eur(cents(lot.value_eur)) : "",
-      logo: logoOf(wallets.find((w) => w.id === lot.wallet)?.chain ?? coin.chain),
+      logo: picture(coin),
       to: finds.put(lotSource(coin, lot, wallets)),
     })),
   };
@@ -125,6 +157,13 @@ export function whatHappened(t: tm.Transaction): string {
   return t.failed ? "A failed transaction" : "A transaction that moved nothing";
 }
 
+/** The coin a transaction is named after first: what went out, else what came in. */
+export function mainPicture(t: tm.Transaction): string {
+  const moved = t.movements.filter((m) => m.role !== "fee");
+  const m = moved.find((m) => m.direction === "out") ?? moved[0];
+  return m ? pictureOf(t.chain, m.asset, m.symbol) : logoOf(t.chain);
+}
+
 export const treatments: Record<string, string> = {
   taxable: "Counts for tax",
   partly_taxable: "Partly tax-free",
@@ -141,7 +180,7 @@ export const treatments: Record<string, string> = {
 
 const pricedBy: Record<string, string> = {
   coingecko_market: "Coingecko’s price at that moment",
-  coingecko_day_average: "Coingecko’s average of the day",
+  coingecko_daily: "Coingecko’s price of that day",
   dex_candle: "Coingecko’s on-chain price of that minute",
   stablecoin: "One dollar at the central bank’s rate",
   swap: "Worth what it was swapped for",
@@ -164,6 +203,7 @@ export function txSource(t: tm.Transaction, wallets: tm.Wallet[]): Source {
   const say = t.legs.some(costUnknown)
     ? "TaxMaxi doesn’t know yet where some of these coins came from, so what you really paid may be missing here."
     : open ? "TaxMaxi still has a question about this one, so the figure may change with your answer." : undefined;
+  const coin = (l: tm.Leg) => pictureOf(t.chain, l.asset, l.symbol);
   const when = `${day(t.time)}, in ${nameOf(wallet)}`;
   if (sales.length === 1 && sales[0].treatment !== "partly_taxable") {
     const [sale] = sales;
@@ -174,8 +214,8 @@ export function txSource(t: tm.Transaction, wallets: tm.Wallet[]): Source {
       figure: eur(gain),
       say,
       rows: [
-        { label: `${amount(Number(sale.amount))} ${clean(sale.symbol)} were worth`, note: pricedBy[sale.price_source], value: eur(cents(sale.value_eur)), logo: /coingecko|dex_candle/.test(sale.price_source) ? "coingecko" : "taxmaxi" },
-        { label: "What they cost you", note: when, value: eur(gain - cents(sale.value_eur)), logo: "taxmaxi" },
+        { label: `${amount(Number(sale.amount))} ${clean(sale.symbol)} were worth`, note: pricedBy[sale.price_source], value: eur(cents(sale.value_eur)), logo: coin(sale) },
+        { label: "What they cost you", note: when, value: eur(gain - cents(sale.value_eur)), logo: coin(sale) },
       ],
       total: { label: `${free ? "Tax-free " : ""}${gain < 0 ? "loss" : "gain"}`.replace(/^./, (c) => c.toUpperCase()), value: eur(gain) },
       link,
@@ -189,7 +229,7 @@ export function txSource(t: tm.Transaction, wallets: tm.Wallet[]): Source {
     rows: t.legs
       .filter((l) => l.kind !== "fee")
       .slice(0, 20)
-      .map((l) => ({ label: `${amount(Number(l.amount))} ${clean(l.symbol)}`, note: treatments[l.treatment] ?? "Not read yet", value: l.result_eur && l.treatment !== "cost" ? eur(cents(l.result_eur)) : l.value_eur ? eur(cents(l.value_eur)) : "", logo: logoOf(t.chain) })),
+      .map((l) => ({ label: `${amount(Number(l.amount))} ${clean(l.symbol)}`, note: treatments[l.treatment] ?? "Not read yet", value: l.result_eur && l.treatment !== "cost" ? eur(cents(l.result_eur)) : l.value_eur ? eur(cents(l.value_eur)) : "", logo: coin(l) })),
     link,
     events: [{ day: day(t.time), what: `In ${nameOf(wallet)}`, logo: logoOf(t.chain) }],
   };
@@ -206,7 +246,7 @@ function listed(finds: Finds, title: string, total: number, parts: Part[], walle
     label: `${amount(Number(p.leg.amount))} ${clean(p.leg.symbol)}`,
     note: `${day(p.t.time, false)}${p.leg.provisional ? ", has an open question" : ""}`,
     value: eur(p.cents),
-    logo: logoOf(p.t.chain),
+    logo: pictureOf(p.t.chain, p.leg.asset, p.leg.symbol),
     to: finds.put(txSource(p.t, wallets)),
   }));
   if (Math.round(rest)) rows.push({ label: parts.length > big.length ? "Smaller ones" : "Rounding and fees", value: eur(rest), logo: "taxmaxi" });
@@ -215,6 +255,7 @@ function listed(finds: Finds, title: string, total: number, parts: Part[], walle
 
 export async function yearSources(finds: Finds, session: string, year: number, net: number | null, income: number | null = null) {
   const [all, wallets] = await Promise.all([tm.yearOf(session, year), tm.wallets(session)]);
+  await learnPictures(session, all);
   const parts = (of: (leg: tm.Leg) => boolean): Part[] => all.flatMap((t) => t.legs.filter(of).map((leg) => ({ t, leg, cents: cents(leg.result_eur) })));
   const sales = parts(isSale);
   return {
