@@ -99,16 +99,29 @@ export function Conversation({ entry, shown, source, onSource, onMenu, onAsked }
       <div className="relative flex-none px-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-8 before:bg-linear-to-t before:from-surface-raised before:to-transparent pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pb-5">
         <div className="mx-auto max-w-2xl">
           <Composer busy={busy} onAsk={ask} onStop={stop} />
-          <p className="mt-2.5 text-center text-xs text-content-secondary">
-            <a href="https://www.coingecko.com/en/api?utm_source=taxmaxi&utm_medium=referral" target="_blank" rel="noreferrer" className="transition-colors hover:text-content-primary">
-              Powered by Coingecko API
-            </a>
+          <p className="mt-2.5 text-center text-xs leading-5 text-balance text-content-secondary">
+            Answers are written by Claude. Anthropic gets your question and the figures it needs.
           </p>
+          <ul className="flex flex-wrap justify-center gap-x-4 text-xs text-content-secondary">
+            {links.map(([label, href]) => (
+              <li key={label}>
+                <a href={href} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center underline-offset-2 transition-colors hover:text-content-primary hover:underline">
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </div>
   );
 }
+
+const links = [
+  ["Powered by Coingecko API", "https://www.coingecko.com/en/api?utm_source=taxmaxi&utm_medium=referral"],
+  ["Imprint", "https://www.taxmaxi.com/imprint"],
+  ["Privacy", "https://www.taxmaxi.com/privacy"],
+];
 
 const connect = (label: string) => (
   <a href="/api/connect" className="btn btn-secondary">
