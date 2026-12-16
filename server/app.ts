@@ -4,35 +4,35 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { Found, Message } from "../shared/messages.ts";
-import { answer } from "./agent.ts";
+import type { Message } from "../shared/messages.ts";
+import { answer, prepare } from "./agent.ts";
 import { booksOf } from "./books.ts";
 import { config } from "./config.ts";
 import { picture } from "./coingecko.ts";
-import { count } from "./limits.ts";
+import { count, maySignIn, networkOf } from "./limits.ts";
 import * as taxmaxi from "./taxmaxi.ts";
 
 // Everything that needs a key or a token runs here; the browser gets none.
 
 const COOKIE = "wallet_chat";
+/** A sign-in under way, apart from the session: the one before it stands until the new one is through. */
+const SIGN_IN = "wallet_chat_sign_in";
+const cookie = { httpOnly: true, sameSite: "Lax", path: "/" } as const;
+const secure = () => config.self.startsWith("https:");
 /** The visitor's own session. The demo's is never theirs, whatever the cookie says. */
 const sessionOf = (c: Context) => {
   const session = getCookie(c, COOKIE) ?? "";
   return session === taxmaxi.DEMO ? "" : session;
 };
 
-const visitorOf = (c: Context) => (config.proxied && c.req.header("X-Forwarded-For")?.split(",").at(-1)?.trim()) || getConnInfo(c).remote.address || "";
+const visitorOf = (c: Context) => networkOf((config.proxied && c.req.header("X-Forwarded-For")?.split(",").at(-1)?.trim()) || getConnInfo(c).remote.address || "");
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const isDemoKey = (key: string) => config.demoKey.length >= 16 && timingSafeEqual(digest(key), digest(config.demoKey));
 
 /** A question longer than this is no question; a chat longer than this starts over. */
 const LONGEST_ASK = 2_000;
-const LONGEST_CHAT = 120_000;
-
-/** What Claude would be given of a chat: the sources stay on the screen. */
-const sizeOf = (messages: Message[]) =>
-  messages.flatMap((m) => m.parts).reduce((sum, p) => sum + ("output" in p ? JSON.stringify((p.output as Found | undefined)?.data ?? "").length : "text" in p ? p.text.length : 0), 0);
+const LONGEST_CHAT = 160_000;
 
 export const app = new Hono().basePath("/api");
 
@@ -52,14 +52,22 @@ app.onError((err, c) => {
 app.get("/connect", async (c) => {
   const key = c.req.query("demo");
   if (key !== undefined && !isDemoKey(key)) return c.json({ error: "Wrong demo key." }, 403);
-  const { session, url } = await taxmaxi.connect(key !== undefined);
-  setCookie(c, COOKIE, session, { httpOnly: true, sameSite: "Lax", secure: config.self.startsWith("https:"), path: "/", maxAge: 90 * 86_400 });
+  if (!maySignIn(visitorOf(c))) return c.redirect("/?connect=failed");
+  const { signIn, url } = await taxmaxi.connect(key !== undefined);
+  setCookie(c, SIGN_IN, signIn, { ...cookie, secure: secure(), maxAge: 15 * 60 });
   return c.redirect(url);
 });
 
 app.get("/connect/callback", async (c) => {
-  const ok = await taxmaxi.connected(sessionOf(c), new URL(c.req.url).searchParams);
-  return c.redirect(ok ? "/" : "/?connect=failed");
+  const session = await taxmaxi.connected(getCookie(c, SIGN_IN) ?? "", new URL(c.req.url).searchParams);
+  deleteCookie(c, SIGN_IN, { path: "/" });
+  if (!session) return c.redirect("/?connect=failed");
+  if (session !== taxmaxi.DEMO) {
+    // The connection this one replaces would stay open with nobody to use it.
+    void taxmaxi.disconnect(sessionOf(c));
+    setCookie(c, COOKIE, session, { ...cookie, secure: secure(), maxAge: taxmaxi.KEPT / 1000 });
+  }
+  return c.redirect("/");
 });
 
 app.post("/disconnect", async (c) => {
@@ -82,7 +90,7 @@ app.get("/picture/*", async (c) => {
   return c.body(await got.arrayBuffer(), 200, { "Content-Type": type, "Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff" });
 });
 
-app.post("/chat", bodyLimit({ maxSize: 20 << 20 }), async (c) => {
+app.post("/chat", bodyLimit({ maxSize: 4 << 20 }), async (c) => {
   // The screen says whose books it shows, so an answer never mixes the two.
   const { messages, demo } = await c.req.json<{ messages: Message[]; demo: boolean }>();
   const session = demo ? taxmaxi.DEMO : sessionOf(c);
@@ -90,14 +98,16 @@ app.post("/chat", bodyLimit({ maxSize: 20 << 20 }), async (c) => {
   const asks = messages.filter((m) => m.role === "user");
   if (!asks.length || messages.some((m) => m.role !== "user" && m.role !== "assistant")) return c.json({ error: "No question." }, 400);
   if (asks.some((m) => m.parts.some((p) => p.type !== "text" || p.text.length > LONGEST_ASK))) return c.json({ error: "too_long" }, 413);
-  if (sizeOf(messages) > LONGEST_CHAT) return c.json({ error: "too_long" }, 413);
-  const limit = count(visitorOf(c), demo);
+  const chat = await prepare(session, messages);
+  if (chat.size > LONGEST_CHAT) return c.json({ error: "too_long" }, 413);
+  // Nothing may wait between the count and the answer, which sets its dollars aside.
+  const limit = count(visitorOf(c), demo, chat.dollars);
   if (limit) return c.json({ error: limit }, 429);
-  const { result, tools } = await answer(session, messages, c.req.raw.signal);
+  const result = answer(chat, c.req.raw.signal);
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,
-      tools,
+      tools: chat.tools,
       onError: (err) => {
         console.error("chat:", err);
         // A tool's own words reach the model and the list of lookups; a

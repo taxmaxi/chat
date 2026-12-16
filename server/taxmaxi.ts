@@ -33,15 +33,22 @@ async function clientId(): Promise<string> {
   return client_id;
 }
 
-/** Starts a sign-in: the session to set, and where to send the browser. */
+/** How long a connection lasts: TaxMaxi ends an app's grant after as long. */
+export const KEPT = 90 * 86_400_000;
+
+// Sign-ins under way. Anyone may start one, so they are kept in memory and
+// only so many: the oldest makes room, and a restart asks to begin again.
+type SignIn = { state: string; verifier: string; until: number; demo: boolean };
+const signIns = new Map<string, SignIn>();
+const MOST_SIGN_INS = 10_000;
+
+/** Starts a sign-in: its id, for the browser to bring back, and where to send the browser. */
 export async function connect(demo = false) {
   const client = await clientId();
-  const session = secret();
-  const pending = { state: secret(), verifier: secret(), until: Date.now() + 15 * 60_000, ...(demo && { demo }) };
-  change((s) => {
-    for (const [id, old] of Object.entries(s.sessions)) if (!old.grant && (old.pending?.until ?? 0) < Date.now()) delete s.sessions[id];
-    s.sessions[session] = { pending };
-  });
+  const signIn = secret();
+  const pending = { state: secret(), verifier: secret(), until: Date.now() + 15 * 60_000, demo };
+  if (signIns.size >= MOST_SIGN_INS) signIns.delete(signIns.keys().next().value!);
+  signIns.set(signIn, pending);
   const url = new URL(`${config.taxmaxi}/oauth/authorize`);
   url.search = new URLSearchParams({
     response_type: "code",
@@ -52,7 +59,7 @@ export async function connect(demo = false) {
     code_challenge: createHash("sha256").update(pending.verifier).digest("base64url"),
     code_challenge_method: "S256",
   }).toString();
-  return { session, url: url.toString() };
+  return { signIn, url: url.toString() };
 }
 
 async function token(form: Record<string, string>): Promise<Grant | null> {
@@ -67,32 +74,47 @@ async function token(form: Record<string, string>): Promise<Grant | null> {
   return { access: got.access_token, refresh: got.refresh_token, expires: Date.now() + got.expires_in * 1000 };
 }
 
-/** Ends a sign-in; false when TaxMaxi or the user said no. */
-export async function connected(session: string, back: URLSearchParams): Promise<boolean> {
-  const pending = read().sessions[session]?.pending;
-  if (!pending || pending.until < Date.now() || back.get("state") !== pending.state) return false;
+/** Ends a sign-in: the session it opened, null when TaxMaxi or the user said no. */
+export async function connected(signIn: string, back: URLSearchParams): Promise<string | null> {
+  const pending = signIns.get(signIn);
+  if (!pending || pending.until < Date.now() || back.get("state") !== pending.state) return null;
+  signIns.delete(signIn);
   const iss = back.get("iss");
   const code = back.get("code");
-  if (!code || (iss && iss.replace(/\/$/, "") !== config.taxmaxi)) return false;
+  if (!code || (iss && iss.replace(/\/$/, "") !== config.taxmaxi)) return null;
   const grant = await token({ grant_type: "authorization_code", code, redirect_uri: callback(), code_verifier: pending.verifier });
-  if (!grant) return false;
+  if (!grant) return null;
+  const session = pending.demo ? DEMO : secret();
+  if (pending.demo) await disconnect(DEMO);
+  const now = Date.now();
   change((s) => {
-    if (pending.demo) delete s.sessions[session];
-    s.sessions[pending.demo ? DEMO : session] = { grant };
+    for (const [id, old] of Object.entries(s.sessions)) {
+      if (id === DEMO) continue;
+      // One from before sessions had an end gets it now.
+      if (old.grant) old.until ??= now + KEPT;
+      if (!old.grant || old.until! < now) delete s.sessions[id];
+    }
+    s.sessions[session] = { grant, until: now + KEPT };
   });
-  return true;
+  return session;
 }
 
 export const isConnected = (session = "") => Boolean(read().sessions[session]?.grant);
 
 export async function disconnect(session: string) {
   const grant = read().sessions[session]?.grant;
-  change((s) => void delete s.sessions[session]);
   if (!grant) return;
-  await fetch(`${config.taxmaxi}/oauth/revoke`, {
-    method: "POST",
-    body: new URLSearchParams({ client_id: await clientId(), token: grant.refresh }),
-  }).catch((err) => console.error("taxmaxi: revoke", err));
+  change((s) => void delete s.sessions[session]);
+  try {
+    const res = await fetch(`${config.taxmaxi}/oauth/revoke`, {
+      method: "POST",
+      body: new URLSearchParams({ client_id: await clientId(), token: grant.refresh }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) console.error(`taxmaxi: revoke answered ${res.status}`);
+  } catch (err) {
+    console.error("taxmaxi: revoke", err);
+  }
 }
 
 // A refresh token works once, so calls that need one share it.
@@ -107,7 +129,7 @@ async function accessOf(session: string): Promise<string> {
     next = (async () => {
       const fresh = await token({ grant_type: "refresh_token", refresh_token: grant.refresh });
       change((s) => {
-        if (fresh && s.sessions[session]) s.sessions[session] = { grant: fresh };
+        if (fresh && s.sessions[session]) s.sessions[session].grant = fresh;
         else delete s.sessions[session];
       });
       if (!fresh) throw new NotConnected();

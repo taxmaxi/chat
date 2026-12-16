@@ -6,8 +6,8 @@ import { config } from "./config.ts";
 // a random session id; the tokens never leave the server.
 
 export type Grant = { access: string; refresh: string; expires: number };
-type Pending = { state: string; verifier: string; until: number; demo?: boolean };
-export type Session = { grant?: Grant; pending?: Pending };
+/** until is when the browser's cookie ends, and TaxMaxi's grant with it. */
+export type Session = { grant?: Grant; until?: number };
 type Store = {
   /** Our client id at each TaxMaxi, by its address and ours. */
   clients: Record<string, string>;

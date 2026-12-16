@@ -31,6 +31,8 @@ export function Answer({ message, busy, source, has, onSource }: Props) {
             return (
               <div key={i} className="answer leading-7 wrap-anywhere">
                 <Markdown
+                  // A picture's address is asked for unseen, and could carry a figure with it.
+                  disallowedElements={["img"]}
                   components={{
                     a: ({ href = "", children }) =>
                       href.startsWith("#") && has(href.slice(1)) ? (
